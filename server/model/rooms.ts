@@ -11,9 +11,18 @@
  */
 export function normalizeCwd(cwd: string): string {
   let p = fromFileUri(stripExtendedPrefix(cwd.trim()));
+  p = fromWslUnc(p);
   p = p.replace(/^[a-z](?=:(?:[\\/]|$))/, (d) => d.toUpperCase());
   p = p.replace(/\/{2,}/g, '/');
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
+}
+
+/** `\\wsl.localhost\<distro>\a\b` or `\\wsl$\<distro>\a\b` → `/a/b`. */
+function fromWslUnc(p: string): string {
+  const m = /^(?:\\\\|\/\/)wsl(?:\.localhost|\$)[\\/][^\\/]+(?:[\\/](.*))?$/i.exec(p);
+  if (!m) return p;
+  const rest = (m[1] ?? '').replace(/[\\/]+/g, '/').replace(/^\/+|\/+$/g, '');
+  return rest ? `/${rest}` : '/';
 }
 
 /** `\\?\UNC\srv\x` → `\\srv\x`; `\\?\C:\x` → `C:\x`. */
@@ -23,8 +32,16 @@ function stripExtendedPrefix(p: string): string {
   return p;
 }
 
-/** `file:///C:/x` → `C:\x`; `file:///home/x` → `/home/x` (`%xx` decodificado). Outro texto volta igual. */
+/** `file:///C:/x` → `C:\x`; `file:///home/x` → `/home/x`; `file://wsl.localhost/<distro>/home/x` → `/home/x`. */
 function fromFileUri(p: string): string {
+  const wslUri = /^file:\/\/wsl(?:\.localhost|\$)\/[^/]+(\/.*)?$/i.exec(p);
+  if (wslUri) {
+    try {
+      return decodeURIComponent(wslUri[1] || '/');
+    } catch {
+      return p;
+    }
+  }
   const m = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(p);
   if (!m) return p;
   let path: string;

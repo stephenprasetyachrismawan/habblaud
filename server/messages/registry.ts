@@ -140,6 +140,8 @@ interface Entry {
   demo?: boolean;
   /** Mensagem a um agente do Codex: sai pelo entregador do Codex ('node' = o servidor rodou; 'bridge' = o auxiliar). */
   codex?: true;
+  /** Mensagem a um agente do Antigravity: fica na fila até o agy chamar habblaud_inbox (MCP). */
+  agy?: true;
   via?: 'node' | 'bridge';
   /** Falhou por falta de confirmação: uma confirmação atrasada ainda corrige a situação. */
   late?: boolean;
@@ -287,6 +289,7 @@ export class MessageRegistry {
     const out = new Set<string>();
     for (const id of this.seen.keys()) if (this.canMessage(id)) out.add(id);
     if (this.codexAvailable()) for (const a of this.opts.office.list()) if (a.provider === 'codex' && a.kind === 'main' && present(a)) out.add(a.id);
+    for (const a of this.opts.office.list()) if (a.provider === 'agy' && a.kind === 'main' && present(a)) out.add(a.id);
     return out;
   }
 
@@ -294,6 +297,7 @@ export class MessageRegistry {
     const a = this.opts.office.get(agentId);
     if (a?.provider === 'grok') return false;
     if (a?.provider === 'codex') return this.codexAvailable() && present(a) && a.kind === 'main';
+    if (a?.provider === 'agy') return present(a) && a.kind === 'main';
     const at = this.seen.get(agentId);
     if (at === undefined || this.now() - at >= this.presenceMs) return false;
     return present(a) && a.kind === 'main';
@@ -320,7 +324,7 @@ export class MessageRegistry {
     if (reason) return { error: 'unavailable', reason };
     // Comando de painel do Claude Code: abriria um menu no terminal da sessão, longe de quem mandou (o texto fica na
     // caixa). No Codex não há comandos de barra por aqui: o texto vai como mensagem comum.
-    const panel = agent.provider === 'codex' ? undefined : panelCommandReason(text, this.commandSource(agentId, text));
+    const panel = agent.provider === 'codex' || agent.provider === 'agy' ? undefined : panelCommandReason(text, this.commandSource(agentId, text));
     if (panel) return { error: 'unavailable', reason: panel };
     let open = 0;
     for (const e of this.messages.values()) if (e.msg.agentId === agentId && !isFinal(e)) open++;
@@ -340,6 +344,7 @@ export class MessageRegistry {
     const entry: Entry = { msg: { id, agentId, status: 'queued', createdAt: now, updatedAt: now }, text, activity: describeMessage(text), target: agent.sessionId };
     if (demo) entry.demo = true;
     else if (real?.provider === 'codex') entry.codex = true;
+    else if (real?.provider === 'agy') entry.agy = true;
     this.messages.set(id, entry);
     const out = { ...entry.msg };
     if (files.length) this.attach(entry, files);
@@ -375,7 +380,7 @@ export class MessageRegistry {
     const out: InboxMessage[] = [];
     for (const e of this.messages.values()) {
       if (out.length >= INBOX_BATCH) break;
-      if (e.demo || e.codex || e.preparing || e.msg.agentId !== agent.id || e.msg.status !== 'queued' || e.target !== session) continue;
+      if (e.demo || e.codex || e.agy || e.preparing || e.msg.agentId !== agent.id || e.msg.status !== 'queued' || e.target !== session) continue;
       this.setStatus(e, 'sent', now);
       e.session = session;
       e.sentAt = now;
@@ -481,6 +486,22 @@ export class MessageRegistry {
     }
   }
 
+  /**
+   * Drain queued messages for Antigravity (called by habblaud-mcp `habblaud_inbox()`).
+   * If `sessionId` is omitted, returns all queued AGY messages; marks them delivered.
+   */
+  agyInbox(sessionId?: string): Array<{ id: string; agentId: string; sessionId: string; text: string; createdAt: number }> {
+    const now = this.now();
+    const out: Array<{ id: string; agentId: string; sessionId: string; text: string; createdAt: number }> = [];
+    for (const e of this.messages.values()) {
+      if (!e.agy || e.preparing || e.msg.status !== 'queued') continue;
+      if (sessionId && e.target !== sessionId && e.msg.agentId !== sessionId) continue;
+      out.push({ id: e.msg.id, agentId: e.msg.agentId, sessionId: e.target, text: e.text, createdAt: e.msg.createdAt });
+      this.finish(e, 'delivered', now);
+    }
+    return out;
+  }
+
   /** Relógio: prazos, agente que saiu, entrega fictícia do demo, presença que venceu e limpeza das resolvidas. */
   tick(): void {
     const now = this.now();
@@ -500,7 +521,7 @@ export class MessageRegistry {
       const a = this.opts.office.get(e.msg.agentId);
       if (!present(a)) this.fail(e, now, ERR_GONE);
       else if (e.msg.status === 'queued' && a.sessionId !== e.target) this.fail(e, now, ERR_SESSION_CHANGED);
-      else if (e.msg.status === 'queued' && now - e.msg.createdAt >= this.queuedTimeoutMs) {
+      else if (e.msg.status === 'queued' && now - e.msg.createdAt >= (e.agy ? 30 * 60_000 : this.queuedTimeoutMs)) {
         this.fail(e, now, !e.codex ? ERR_NOT_FETCHED : this.opts.codex?.run ? ERR_CODEX_SLOW : ERR_CODEX_NOT_FETCHED);
       } else if (e.msg.status === 'sent' && now - (e.sentAt ?? now) >= this.sentTimeoutMs) {
         this.fail(e, now, e.codex ? ERR_CODEX_NOT_CONFIRMED : ERR_NOT_CONFIRMED);
@@ -526,9 +547,16 @@ export class MessageRegistry {
 
   /** O agente principal do Claude Code desta sessão (o plugin é do Claude Code: Codex, OpenCode, Grok Build e agentes externos não recebem por aqui). */
   private sessionAgent(session: string, account: string | undefined): AgentInfo | undefined {
-    return this.opts.office
+    const candidates = this.opts.office
       .list()
-      .find((a) => a.kind === 'main' && (a.provider ?? 'claude') === 'claude' && a.sessionId === session && (!account || a.account === account) && present(a));
+      .filter((a) => a.kind === 'main' && (a.provider ?? 'claude') === 'claude' && a.sessionId === session && present(a));
+    if (!account) return candidates[0];
+    // Exact account match first; then allow matching disambiguated WSL+Windows accounts (e.g. ".claude~2" when
+    // Windows plugin reports ".claude").
+    return (
+      candidates.find((a) => a.account === account) ??
+      candidates.find((a) => a.account.replace(/~\d+$/, '') === account)
+    );
   }
 
   /**

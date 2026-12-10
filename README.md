@@ -53,6 +53,19 @@ external calls.
 - [Disclaimer](#disclaimer)
 - [License](#license)
 - [Social life](#social-life)
+- [Antigravity (AGY) Bridge & Windows + WSL Hub](#antigravity-agy-bridge--windows--wsl-hub)
+
+## Antigravity (AGY) Bridge & Windows + WSL Hub
+
+This fork extends Habblaud into a single local hub (WSL + Windows) for **Claude Code** and **Antigravity (`agy`)**:
+
+- **Unified Windows + WSL visibility & messaging:** Detects WSL `~/.claude`, Windows `/mnt/c/Users/<user>/.claude`, WSL `~/.gemini/antigravity`, and Windows `/mnt/c/Users/<user>/.gemini/antigravity` even under a WSL `systemd` user service. Normalizes Windows, `\\wsl.localhost\...`, and POSIX paths to a single room key.
+- **Windows mod installer:** `npm run mod:install:windows` (or `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows-mod.ps1`) installs the Claude Code mod into `%USERPROFILE%\.habblaud\mod` targeting `http://127.0.0.1:4747`.
+- **Shared reading channel (`habblaud-mcp`):** Zero-dependency stdio MCP server (`scripts/habblaud-mcp.mjs`) exposing `list_sessions`, `read_session`, `send_message`, `habblaud_inbox`, and `handoff` over loopback `127.0.0.1:4747`.
+- **Claude ⇄ AGY handoff:** Copy an AGY session into a resumable Claude Code JSONL (`claude --resume <uuid>`) or a Claude session into `brain/<uuid>/handoff.md` from the agent drawer or MCP. All mirrors mask secrets and carry `habblaudMirror` so Habblaud never re-imports them.
+- **Assistant feed (allow-listed project only):** Incrementally mirrors WSL Claude + Windows/WSL AGY sessions matching `HABBLAUD_FEED_CWD` (default `~/projects/odoo/custom/Indocasa`) into `habblaud-feed-Indocasa`.
+- **Env vars:** `HABBLAUD_AGY=0`, `HABBLAUD_AGY_DIRS`, `HABBLAUD_FEED=0`, `HABBLAUD_FEED_CWD`, `HABBLAUD_FEED_DIR`.
+- **Limits & uninstall:** Encrypted `conversations/*.pb` files are not decoded (Habblaud reads `conversation_summaries.db` + `transcript.jsonl` + `brain/*.md`). AGY messages queue until AGY calls `habblaud_inbox`. See [`docs/agy-bridge.md`](docs/agy-bridge.md) for full architecture, setup, and uninstall steps.
 
 ## What it looks like
 

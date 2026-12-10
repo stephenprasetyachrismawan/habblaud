@@ -4,13 +4,18 @@
 // já que um PID do Windows não existe no Linux). Node puro e sem dependências.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { release } from 'node:os';
 import { join } from 'node:path';
 
 /** Onde o WSL monta as unidades do Windows (padrão do automount; ver /etc/wsl.conf). */
 export const WSL_MOUNTS = '/mnt';
 
 export function isWsl(env: NodeJS.ProcessEnv = process.env): boolean {
-  return !!env.WSL_DISTRO_NAME?.trim();
+  if (env.WSL_DISTRO_NAME?.trim()) return true;
+  if (env === process.env && process.platform === 'linux') {
+    return /microsoft|wsl/i.test(release());
+  }
+  return false;
 }
 
 /** `pidDomain` do registro de uma sessão cujo processo roda no Windows (ex.: "win32:arthur"). */
@@ -18,8 +23,18 @@ export function isWindowsPidDomain(pidDomain: string | undefined): boolean {
   return !!pidDomain?.startsWith('win32');
 }
 
-/** `C:\Users\x` -> `/mnt/c/Users/x`. Sem letra de unidade (UNC, POSIX), devolve como veio. */
+/** `\\wsl.localhost\<distro>\a\b` or `\\wsl$\<distro>\a\b` -> `/a/b`. */
+export function wslUncToPosix(path: string): string {
+  const m = /^(?:\\\\|\/\/)wsl(?:\.localhost|\$)[\\/][^\\/]+(?:[\\/](.*))?$/i.exec(path);
+  if (!m) return path;
+  const rest = (m[1] ?? '').replace(/[\\/]+/g, '/').replace(/^\/+|\/+$/g, '');
+  return rest ? `/${rest}` : '/';
+}
+
+/** `C:\Users\x` -> `/mnt/c/Users/x`; `\\wsl.localhost\<distro>\x` -> `/x`. Sem letra de unidade (UNC, POSIX), devolve como veio. */
 export function windowsPathToWsl(path: string, mounts: string = WSL_MOUNTS): string {
+  const unc = wslUncToPosix(path);
+  if (unc !== path) return unc;
   const m = /^([A-Za-z]):(?:[\\/]+(.*))?$/.exec(path);
   if (!m) return path;
   const rest = (m[2] ?? '').replace(/[\\/]+/g, '/').replace(/\/$/, '');

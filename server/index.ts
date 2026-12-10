@@ -46,6 +46,11 @@ import { CodexHistory } from './sources/codex/history';
 import { CodexSource } from './sources/codex/source';
 import { discoverGrokDirs } from './sources/grok/accounts';
 import { GrokSource } from './sources/grok/source';
+import { discoverAgyDirs } from './sources/agy/accounts';
+import { AgyHistory, AgySource } from './sources/agy/source';
+import { BridgeService } from './bridge/handoff';
+import { createBridgeRoutes } from './bridge/http';
+import { IndocasaFeed, resolveFeedAllowList, resolveFeedDir } from './feed/indocasa';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
 import { createBuildReader, readBuildInfo } from './build';
@@ -163,6 +168,10 @@ if (codex) agents.add(codex);
 const grokDirs = config.grok ? discoverGrokDirs(process.env, config.home) : [];
 const grok = grokDirs.length ? new GrokSource({ accounts, office, dirs: grokDirs, env: process.env, home: config.home }) : undefined;
 if (grok) agents.add(grok);
+// Antigravity (agy) source: ~/.gemini/antigravity (WSL) + Windows /mnt/c/Users/.../.gemini/antigravity; HABBLAUD_AGY=0 disables.
+const agyDirs = config.agy ? discoverAgyDirs(process.env, config.home) : [];
+const agy = agyDirs.length ? new AgySource({ accounts, office, dirs: agyDirs, env: process.env, home: config.home }) : undefined;
+if (agy) agents.add(agy);
 // Fonte do OpenCode (sources/opencode/): desligada por padrão; liga com HABBLAUD_OPENCODE_URL (ver config.ts).
 const opencode = config.opencode ? new OpenCodeSource({ accounts, office, config: config.opencode }) : undefined;
 if (opencode) agents.add(opencode);
@@ -245,6 +254,7 @@ const history = config.terminal
   ? new HistorySet([new SessionHistory({ accounts: () => accounts.entries(), openAgentOf: (acc, sid) => openMainAgent(office.list(), acc, sid) })])
   : undefined;
 if (history && codex) history.add(new CodexHistory({ accounts: () => accounts.entriesOf('codex'), openAgentOf: (acc, sid) => openMainAgent(office.list(), acc, sid) }));
+if (history && agy) history.add(new AgyHistory(agy, (acc, sid) => openMainAgent(office.list(), acc, sid)));
 // Último estado do agente de cada sessão: entregas de quem já saiu do escritório (sem agentId) mantêm nome e avatar.
 // shortcut: só em memória, some ao reiniciar o servidor; persistir se isso incomodar.
 const seenAgents = new Map<string, AgentInfo>();
@@ -463,6 +473,18 @@ if (push) {
   });
 }
 
+const bridge = config.terminal
+  ? new BridgeService({ office, accounts, history, agy, home: config.home })
+  : undefined;
+const feed = new IndocasaFeed({
+  enabled: config.feed && !config.inDocker,
+  feedDir: resolveFeedDir(process.env, config.home),
+  allowList: resolveFeedAllowList(process.env, config.home),
+  accounts,
+  agy,
+});
+feed.start();
+
 const api = createApiHandler({
   renameRoom: (id, name) => {
     const path = office.roomPath(id);
@@ -508,6 +530,7 @@ const api = createApiHandler({
   remote: config.remote ? { is: isRemoteRequest, allows: (f) => config.remote!.allow.has(f) } : undefined,
   push: push ? createPushRoutes(push) : undefined,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
+  bridge: bridge ? createBridgeRoutes(bridge, messages) : undefined,
 });
 
 const server = http.createServer();
@@ -638,6 +661,15 @@ server.listen(config.port, config.host, () => {
   } else {
     log.info(tr('   Grok Build: {0}.', [config.grok ? tr('nenhuma pasta do Grok Build encontrada (defina HABBLAUD_GROK_DIRS)') : tr('desligado (HABBLAUD_GROK=0)')]));
   }
+  if (agy) {
+    const open = agy.sources().reduce((n, s) => n + s.sessions, 0);
+    log.info(`   Antigravity (AGY): ${agyDirs.length} account(s), ${open} active session(s).`);
+  } else {
+    log.info(`   Antigravity (AGY): ${config.agy ? 'no Antigravity dirs found (set HABBLAUD_AGY_DIRS)' : 'disabled (HABBLAUD_AGY=0)'}.`);
+  }
+  if (config.feed && feed.dir) {
+    log.info(`   Assistant feed (Indocasa only): mirroring into ${feed.dir}.`);
+  }
   const oc = config.opencode;
   if (oc) log.info(tr('   OpenCode: ligado em {0} ({1}).', [oc.url, oc.password ? tr('com senha') : tr('sem senha')]));
   else if (config.opencodeWarning) log.warn(`   ${config.opencodeWarning}`);
@@ -698,6 +730,7 @@ function shutdown(signal: string): void {
   clearInterval(ticker);
   stats.stop();
   agents.stop();
+  feed.stop();
   accounts.stop();
   hub.stop();
   terminals?.stop();

@@ -120,6 +120,8 @@ export interface ApiDeps {
    * receber avisos é o que a página remota já faz pelo SSE, então não há recurso novo em HABBLAUD_REMOTE_ALLOW.
    */
   push?: (req: IncomingMessage, res: ServerResponse, url: URL, allowed: boolean) => boolean;
+  /** Bridge & AGY inbox routes (/api/bridge/*, /api/agy/inbox): local loopback only. */
+  bridge?: (req: IncomingMessage, res: ServerResponse, url: URL) => void;
 }
 
 /** GET /api/agents/:id/terminal (ids nunca contêm '/'). */
@@ -152,7 +154,9 @@ function isLocalOnlyPath(path: string): boolean {
     path === '/api/mod/inbox/ack' ||
     path.startsWith('/api/codex/') ||
     path.startsWith('/api/external/') ||
-    path.startsWith('/api/host/')
+    path.startsWith('/api/host/') ||
+    path.startsWith('/api/bridge/') ||
+    path.startsWith('/api/agy/')
   );
 }
 
@@ -467,6 +471,13 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
         }
         terminals.attach(req, res, id);
       }
+      return true;
+    }
+    if (path.startsWith('/api/bridge/') || path === '/api/agy/inbox') {
+      if (!deps.bridge) sendJson(res, 404, { error: tr('rota desconhecida') });
+      else if (isRemote(req) || !isLoopbackHost(req.headers.host)) {
+        sendJson(res, 403, { error: tr('rota só do próprio computador (http://localhost ou http://127.0.0.1)') });
+      } else deps.bridge(req, res, url);
       return true;
     }
     if (path.startsWith('/api/sessions/')) {

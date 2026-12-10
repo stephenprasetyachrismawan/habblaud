@@ -264,6 +264,8 @@ class AgentView {
   private linesPlus: HTMLElement;
   private linesMinus: HTMLElement;
   private termRo: HTMLElement;
+  private handoffBtn: HTMLButtonElement;
+  private handoffMsg: HTMLElement;
 
   constructor(
     private ctx: UiContext,
@@ -330,6 +332,14 @@ class AgentView {
     );
 
     this.termWhy = h('p', { class: 'ui-term-cta__why', hidden: true, attrs: { role: 'status' } });
+    this.handoffBtn = h('button', {
+      class: 'ui-btn',
+      type: 'button',
+      hidden: true,
+      style: 'margin-top:6px;width:100%;justify-content:center;',
+      on: { click: () => void this.runHandoff() },
+    });
+    this.handoffMsg = h('p', { class: 'ui-term-cta__why', hidden: true, attrs: { role: 'status' } });
 
     this.alertText = h('p', { class: 'ui-alert__text' });
     this.alertQuestions = h('div', { class: 'ui-ask', hidden: true });
@@ -432,6 +442,8 @@ class AgentView {
       statusRow,
       this.termBtn,
       this.termWhy,
+      this.handoffBtn,
+      this.handoffMsg,
       this.alert,
       this.perm.el,
       this.shellBox,
@@ -464,6 +476,7 @@ class AgentView {
     this.team.clear();
     this.shells.clear();
     this.actDetails.open = false;
+    setHidden(this.handoffMsg, true);
     this.loadHistory();
   }
 
@@ -508,6 +521,34 @@ class AgentView {
     this.historyReplay = replaying;
     this.historyAt = at;
     return replaying ? at : undefined;
+  }
+
+  private async runHandoff(): Promise<void> {
+    const a = this.last;
+    if (!a || a.kind !== 'main') return;
+    const to = a.provider === 'agy' ? 'claude' : 'agy';
+    this.handoffBtn.disabled = true;
+    setText(this.handoffMsg, to === 'claude' ? 'Copying session to Claude Code…' : 'Copying session to Antigravity…');
+    setHidden(this.handoffMsg, false);
+    try {
+      const res = await fetch('/api/bridge/handoff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: a.sessionId, to }),
+      });
+      const body = (await res.json()) as { ok?: boolean; resumeCommand?: string; path?: string; note?: string; error?: string };
+      if (!res.ok || !body.ok) {
+        setText(this.handoffMsg, body.error ?? 'Handoff failed');
+      } else {
+        const text = body.resumeCommand ? `Ready! ${body.resumeCommand}` : (body.note ?? `Copied to ${body.path}`);
+        if (body.resumeCommand) void copyText(body.resumeCommand);
+        setText(this.handoffMsg, text);
+      }
+    } catch {
+      setText(this.handoffMsg, 'Handoff request failed');
+    } finally {
+      this.handoffBtn.disabled = false;
+    }
   }
 
   /** Abre (ou fecha) o terminal deste agente; desligado sem acesso local ou depois que ele saiu. */
@@ -652,6 +693,11 @@ class AgentView {
 
     // Mandar mensagem: só para principais presentes (com o recurso ligado e a página local; sem o plugin, a dica).
     setHidden(this.msgSec.el, this.composer.render(live, this.id) === 'off');
+    const canHandoff = !!live && a.kind === 'main' && ((a.provider ?? 'claude') === 'claude' || a.provider === 'agy');
+    setHidden(this.handoffBtn, !canHandoff);
+    if (canHandoff) {
+      setText(this.handoffBtn, a.provider === 'agy' ? 'Copy to Claude' : 'Copy to agy');
+    }
     // Depois da caixa: os botões só valem quando ela está pronta para mandar.
     this.reply.render(live ? a : undefined);
 

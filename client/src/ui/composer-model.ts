@@ -42,6 +42,9 @@ export function composerMode(agent: AgentInfo | undefined, env: ComposerEnv): Co
 
 /** Dica embaixo da caixa (gaveta): como a mensagem entra na sessão. */
 export function composerTip(provider: Provider = 'claude'): string {
+  if (provider === 'agy') {
+    return tr('Queued — delivered when agy next acts (via habblaud_inbox). Enter sends; Shift+Enter adds a newline.');
+  }
   return provider === 'codex'
     ? tr('Entra na fila da sessão e vira o próximo prompt quando o Codex terminar o que está fazendo. Enter manda; Shift+Enter quebra a linha.')
     : tr('Entra na sessão como se você tivesse digitado. Enter manda; Shift+Enter quebra a linha.');

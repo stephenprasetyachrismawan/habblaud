@@ -20,7 +20,7 @@ export type AgentKind = 'main' | 'sub';
  * - external: agente de uma ferramenta sem suporte próprio, que entra mandando eventos para
  *   POST /api/external/events (server/sources/external/source.ts). Uma conta por ferramenta: o nome dela é o da conta.
  */
-export type Provider = 'claude' | 'codex' | 'opencode' | 'grok' | 'external';
+export type Provider = 'claude' | 'codex' | 'opencode' | 'grok' | 'agy' | 'external';
 
 /**
  * Estado de alto nível de um agente — é o que dirige o comportamento do personagem.

@@ -270,7 +270,7 @@ export function codexUsageNote(a: Pick<AccountInfo, 'usage' | 'usageStatus' | 'p
 
 /** Contas com cartão de uso. OpenCode e Grok Build ficam de fora: o cartão é o das janelas de plano do Claude Code e do Codex (o Grok Build mostra tokens e custo no próprio agente). */
 export function usageCardAccounts<T extends Pick<AccountInfo, 'provider'>>(accounts: readonly T[]): T[] {
-  return accounts.filter((a) => a.provider !== 'opencode' && a.provider !== 'grok');
+  return accounts.filter((a) => a.provider !== 'opencode' && a.provider !== 'grok' && a.provider !== 'agy');
 }
 
 export class UsageCards {

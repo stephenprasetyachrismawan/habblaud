@@ -14,6 +14,7 @@ import { sessionDirOf } from './subagents';
 import { createTerminalParser } from './terminal';
 import { createTranscriptState, parseLine, titleOf } from './transcript';
 import { readCustomTitleFile } from './watcher';
+import { isMirrorFile } from '../bridge/handoff';
 import { tr } from '../../shared/i18n';
 
 /** Janela da listagem: sessões com o transcript modificado nos últimos 7 dias. */
@@ -114,6 +115,7 @@ export class SessionHistory implements HistoryProvider {
 
     const out: RecentSession[] = [];
     picked.forEach((c, i) => {
+      if (isMirrorFile(c.path)) return;
       const meta = metas[i];
       const agentId = this.opts.openAgentOf(c.account, c.sessionId);
       // Sem nenhuma linha com horário (sessão aberta e fechada sem conversa): não há o que mostrar.

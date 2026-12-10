@@ -144,7 +144,7 @@ export function projectWithReport(input: ProjectionInput, ids: WorldIdSource, no
     // OpenCode, Grok Build e agentes externos nunca sobem: o protocolo só conhece claude e codex. Um agente externo
     // (POST /api/external/events) não tem um arquivo da ferramenta que o confirme; o Grok Build é uma ferramenta
     // à parte, e mandá-lo como claude seria outro produto.
-    if (a.provider === 'opencode' || a.provider === 'grok' || a.provider === 'external') continue;
+    if (a.provider === 'opencode' || a.provider === 'grok' || a.provider === 'agy' || a.provider === 'external') continue;
     if ((a.kind !== 'main' && a.kind !== 'sub') || !isWorldStatus(a.status)) continue;
     const list = byRoom.get(a.roomId);
     if (list) list.push(a);

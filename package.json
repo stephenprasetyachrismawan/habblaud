@@ -36,6 +36,7 @@
     "hooks:uninstall": "tsx scripts/hooks-install.ts uninstall",
     "hooks:status": "tsx scripts/hooks-install.ts status",
     "mod:install": "tsx scripts/mod-install.ts install",
+    "mod:install:windows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows-mod.ps1",
     "mod:uninstall": "tsx scripts/mod-install.ts uninstall",
     "mod:status": "tsx scripts/mod-install.ts status",
     "codex:install": "tsx scripts/codex-install.ts install",
